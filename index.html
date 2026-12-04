@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formação Técnica no RJ</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+  /* Paleta COOCAP. Para mudar as cores do mapa, altere aqui e na constante CORES (no script). */
+  :root {
+    --ink: #1F2D33;
+    --ink-soft: #55656B;
+    --paper: #FFFFFF;
+    --panel: #F4F8F9;
+    --line: #D9E4E7;
+    --teal-dark: #03566B;
+    --teal: #0588A6;
+    --sand: #F2A766;
+    --rust: #BF5A1F;
+    /* Cor dos agrupamentos (clusters): diferente das cores das redes de propósito */
+    --cluster: #00A859;
+    --font-text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: var(--font-text); font-size: 14px; color: var(--ink); background: var(--paper); }
+
+  .app { display: grid; grid-template-columns: 360px minmax(0, 1fr); height: 100vh; }
+  aside { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
+  .topo { padding: 18px 18px 12px; background: var(--teal-dark); color: #fff; }
+  .topo h1 { margin: 0 0 4px; font: 700 20px/1.2 var(--font-head); text-wrap: balance; }
+  .topo p { margin: 0; font-size: 12.5px; line-height: 1.45; opacity: .85; }
+
+  .filtros { padding: 14px 18px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
+  label { display: grid; gap: 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
+  .rotulo { margin-bottom: 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
+  input[type=search], select {
+    width: 100%; padding: 8px 10px; font: 14px var(--font-text); color: var(--ink);
+    background: var(--paper); border: 1px solid var(--line); border-radius: 6px;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible, .item:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+
+  .redes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rede { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font: 500 12.5px var(--font-text); color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+  .rede i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
+  .rede[aria-pressed="false"] { opacity: .45; }
+  .rede[aria-pressed="false"] i { background: transparent; box-shadow: inset 0 0 0 2px var(--c); }
+
+  .resumo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--paper); }
+  .resumo strong { font: 700 20px var(--font-head); font-variant-numeric: tabular-nums; }
+  .resumo span { color: var(--ink-soft); font-size: 12.5px; }
+  .limpar { border: 0; background: none; color: var(--teal); font: 600 12.5px var(--font-text); cursor: pointer; padding: 2px 0; }
+
+  .lista { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+  .item { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 4px 10px; padding: 9px 18px; border-bottom: 1px solid var(--line); cursor: pointer; background: var(--paper); }
+  .item:hover { background: #EAF4F7; }
+  .item i { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
+  .item b { font-weight: 600; font-size: 13px; line-height: 1.3; }
+  .item small { grid-column: 2; color: var(--ink-soft); font-size: 12px; }
+  .vazio { padding: 18px; color: var(--ink-soft); }
+  .nota { padding: 10px 18px; font-size: 11.5px; line-height: 1.45; color: var(--ink-soft); border-top: 1px solid var(--line); background: var(--panel); }
+  .erro { margin: 12px 18px; padding: 10px 12px; border-radius: 6px; background: #FBE9DF; color: #7A3410; font-size: 13px; }
+
+  #mapa { height: 100%; min-width: 0; background: #E8EEF0; }
+  /* deixa o mapa de fundo claro e discreto, para os pinos aparecerem mais */
+  #mapa .leaflet-tile-pane { filter: saturate(.35) brightness(1.06) contrast(.92); }
+
+  /* agrupamentos (círculos com número) */
+  .cluster div { width: 40px; height: 40px; margin: 0; display: grid; place-items: center; border-radius: 50%; color: #fff; font: 700 13px var(--font-head); text-shadow: 0 1px 2px rgba(0,0,0,.35); background: var(--cluster); border: 3px solid rgba(255,255,255,.95); box-shadow: 0 0 0 4px rgba(0,168,89,.25), 0 1px 6px rgba(0,0,0,.3); }
+  .cluster.m div { width: 46px; height: 46px; }
+  .cluster.g div { width: 54px; height: 54px; font-size: 14px; }
+
+  /* camadas de limites */
+  .rotulo-regiao { background: none; border: 0; box-shadow: none; padding: 0; color: var(--teal-dark); font: 700 12px/1.15 var(--font-head); text-transform: uppercase; letter-spacing: .05em; text-align: center; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; white-space: nowrap; }
+  .rotulo-regiao::before { display: none; }
+  .dica-mun { font: 12.5px var(--font-text); }
+  .dica-mun b { display: block; font-weight: 600; }
+  .dica-mun span { color: var(--ink-soft); }
+  .legenda-limites { padding: 7px 10px; background: rgba(255,255,255,.92); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.2); font: 12px var(--font-text); color: var(--ink); line-height: 1.7; }
+  .legenda-limites i { display: inline-block; width: 22px; margin-right: 6px; vertical-align: middle; }
+  .legenda-limites .l-reg { border-top: 3px solid var(--teal-dark); }
+  .legenda-limites .l-mun { border-top: 1.5px dashed #6F8A92; }
+  .pino { width: 22px; height: 22px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 1px 5px rgba(0,0,0,.4); }
+
+  /* popup */
+  .leaflet-popup-content { margin: 14px 16px; font-family: var(--font-text); }
+  .pp h3 { margin: 6px 0 2px; font: 700 15px/1.25 var(--font-head); }
+  .pp .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; color: #fff; font-size: 11px; font-weight: 600; background: var(--c); }
+  .pp .loc { margin: 0; color: var(--ink-soft); font-size: 12.5px; }
+  .pp .end { margin: 6px 0 8px; font-size: 12px; color: var(--ink-soft); }
+  .pp .cursos { max-height: 180px; overflow-y: auto; border-top: 1px solid var(--line); }
+  .pp .cursos div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .pp .cursos span:last-child { font-variant-numeric: tabular-nums; color: var(--ink-soft); white-space: nowrap; }
+  .pp .tot { margin: 8px 0 0; font-weight: 600; font-size: 12.5px; }
+
+  @media (max-width: 800px) {
+    html, body { height: auto; }
+    .app { grid-template-columns: 1fr; grid-template-rows: auto; height: auto; }
+    #mapa { order: -1; height: 62vh; }
+    .lista { max-height: 50vh; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="topo">
+      <h1>Formação técnica no Rio de Janeiro</h1>
+      <p>Escolas com curso técnico em 2025. Filtre por rede, região, área ou curso e clique em uma escola para ver os cursos e as matrículas.</p>
+    </div>
+
+    <div class="filtros">
+      <label for="busca">Escola ou município
+        <input id="busca" type="search" placeholder="Ex.: Macaé, SENAI, IFRJ" autocomplete="off">
+      </label>
+      <div>
+        <div class="rotulo" id="rotulo-redes">Rede de ensino</div>
+        <div class="redes" id="redes" role="group" aria-labelledby="rotulo-redes"></div>
+      </div>
+      <label for="regiao">Região de governo
+        <select id="regiao"><option value="">Todas</option></select>
+      </label>
+      <label for="area">Área tecnológica
+        <select id="area"><option value="">Todas</option></select>
+      </label>
+      <label for="curso">Curso
+        <select id="curso"><option value="">Todos</option></select>
+      </label>
+    </div>
+
+    <div class="resumo">
+      <div><strong id="n-escolas">0</strong> <span>escolas</span></div>
+      <div><strong id="n-mat">0</strong> <span>matrículas</span></div>
+      <button class="limpar" id="limpar" type="button">Limpar filtros</button>
+    </div>
+
+    <div class="erro" id="erro" hidden>Não foi possível carregar os dados das escolas. Confira se o arquivo escolas.json está na mesma pasta desta página e abra a página por um endereço da web (ou um servidor local), não clicando duas vezes no arquivo.</div>
+    <ul class="lista" id="lista"></ul>
+
+    <div class="nota">Fonte: Censo Escolar 2025 (INEP), matrículas em cursos técnicos; localização do Catálogo de Escolas do INEP. O mapa mostra as escolas que têm coordenada no catálogo; algumas escolas ainda não aparecem.</div>
+  </aside>
+  <div id="mapa" role="application" aria-label="Mapa das escolas técnicas do Rio de Janeiro"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+(function () {
+  // ---------- configuração ----------
+  var CORES = { "Federal": "#004761", "Estadual": "#D9FDFF", "Municipal": "#005E00", "Privada": "#0033B5", "Sistema S": "#FFDB03" };
+  var REDES = ["Federal", "Estadual", "Municipal", "Privada", "Sistema S"];
+  // Escolas privadas com estes nomes são tratadas como Sistema S, mesmo antes de a base ser atualizada.
+  var SISTEMA_S = /\b(SENAI|SENAC|SESI|SESC|SENAT|SEST|SENAR|SESCOOP|SEBRAE|FIRJAN)\b/i;
+  // Arquivos de limites gerados pelo preparar_mapa.py (se não existirem, o mapa funciona sem eles)
+  var ARQ_MASCARA = "rj_mascara.geojson";
+  var ARQ_MUNICIPIOS = "rj_municipios.geojson";
+  var ARQ_REGIOES = "rj_regioes.geojson";
+
+  // ---------- correção de nomes de municípios ----------
+  // À esquerda: o nome como vem nos arquivos, sem acento e em minúsculas.
+  // À direita: como deve aparecer no site. Para corrigir outro nome, acrescente uma linha igual.
+  var NOMES_CORRETOS = {
+    "parati": "Paraty",
+    "armacao de buzios": "Armação dos Búzios",
+    "armacao dos buzios": "Armação dos Búzios",
+    "armacaoo dos buzios": "Armação dos Búzios",
+    "sao fidelis": "São Fidélis"
+  };
+  var MAX_LISTA = 150;
+
+  // ---------- utilidades ----------
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function norm(s) {
+    return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  }
+  var SIGLAS = ["CE", "CIEP", "EM", "ETE", "ETEC", "FAETEC", "IFRJ", "IFF", "CEFET", "CEFET-RJ", "SENAI", "SENAC", "SENAT", "SESC", "SESI", "UERJ", "UFRJ", "UFF", "UENF", "CT", "IF", "II", "III", "IV", "LTDA", "ME", "EPP", "EJA", "RJ", "SP", "NR"];
+  var MINUSCULAS = ["de", "da", "do", "dos", "das", "e", "em", "para"];
+  function titulo(s) {
+    return String(s || "").toLowerCase().split(/(\s+)/).map(function (p, i) {
+      if (/^\s+$/.test(p) || p === "") return p;
+      var up = p.toUpperCase();
+      if (SIGLAS.indexOf(up) >= 0) return up;
+      if (i > 0 && MINUSCULAS.indexOf(p) >= 0) return p;
+      return p.charAt(0).toUpperCase() + p.slice(1);
+    }).join("");
+  }
+  // Conserta acentos estragados por leitura com codificação errada:
+  // "NiterÃ³i" ou "Niterã\u0093i" -> "Niterói".
+  var ESTRAGADO = /[ÃÂãâ][\u0080-\u00BF]/;
+  function consertar(s) {
+    s = String(s == null ? "" : s);
+    if (!ESTRAGADO.test(s)) return s;
+    return s.split(/(\s+)/).map(function (p) {
+      if (!ESTRAGADO.test(p)) return p;
+      var q = p.replace(/ã(?=[\u0080-\u00BF])/g, "Ã").replace(/â(?=[\u0080-\u00BF])/g, "Â");
+      var r;
+      try { r = decodeURIComponent(escape(q)); } catch (e) { return p; }
+      if (q !== p) { // o nome tinha passado para minúsculas: volta a "Primeira maiúscula"
+        r = r.split("-").map(function (t) { return t.charAt(0) + t.slice(1).toLowerCase(); }).join("-");
+      }
+      return r;
+    }).join("");
+  }
+  function nomeMunicipio(s) {
+    s = consertar(s);
+    return NOMES_CORRETOS[norm(s).replace(/\s+/g, " ").trim()] || s;
+  }
+  function fmt(n) { return Number(n).toLocaleString("pt-BR"); }
+  function $(id) { return document.getElementById(id); }
+
+  // ---------- mapa ----------
+  var mapa = L.map("mapa", {
+    zoomControl: true,
+    minZoom: 7,
+    maxBounds: [[-24.6, -46.6], [-19.6, -39.4]], // não deixa o mapa "fugir" para longe do RJ
+    maxBoundsViscosity: 0.8
+  }).setView([-22.4, -43.2], 8);
+  // Mapa de fundo do OpenStreetMap (não exige chave). As cores são suavizadas no CSS (.leaflet-tile-pane).
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>"
+  }).addTo(mapa);
+
+  var grupo = L.markerClusterGroup({
+    showCoverageOnHover: false,
+    maxClusterRadius: 45,
+    iconCreateFunction: function (c) {
+      var n = c.getChildCount();
+      var tam = n < 10 ? "p" : (n < 50 ? "m" : "g");
+      var px = { p: 40, m: 46, g: 54 }[tam]; // tamanho igual ao do CSS, para o círculo ficar centrado no ponto
+      return L.divIcon({ html: "<div><span>" + n + "</span></div>", className: "cluster " + tam, iconSize: L.point(px, px) });
+    }
+  });
+  mapa.addLayer(grupo);
+
+  // ---------- limites: fora do RJ em cinza, municípios e regiões ----------
+  // Camadas em "andares" próprios, sempre abaixo dos pinos e clusters.
+  mapa.createPane("p-mascara").style.zIndex = 350;
+  mapa.createPane("p-municipios").style.zIndex = 360;
+  mapa.createPane("p-regioes").style.zIndex = 370;
+  mapa.getPane("p-regioes").style.pointerEvents = "none";
+  mapa.getPane("p-mascara").style.pointerEvents = "none";
+
+  function carregarGeo(arquivo) {
+    return fetch(arquivo).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+  }
+
+  var camadaRegioes = null;
+  var rotulosRegioes = L.layerGroup();
+  var ZOOM_ROTULOS = 9; // rótulos das regiões aparecem até este zoom
+
+  // Tudo fora do estado coberto de cinza.
+  carregarGeo(ARQ_MASCARA).then(function (g) {
+    if (!g) return;
+    L.geoJSON(g, { pane: "p-mascara", interactive: false,
+      style: { stroke: false, fillColor: "#8E989C", fillOpacity: 0.55 } }).addTo(mapa);
+  });
+
+  // Municípios: linha fina tracejada; ao passar o mouse mostra nome e região.
+  var municipiosPorNome = {};
+  carregarGeo(ARQ_MUNICIPIOS).then(function (g) {
+    if (!g) return;
+    var base = { color: "#6F8A92", weight: 1, dashArray: "3 3", fillColor: "#0588A6", fillOpacity: 0 };
+    L.geoJSON(g, {
+      pane: "p-municipios",
+      style: base,
+      onEachFeature: function (f, camada) {
+        var p = f.properties || {};
+        p.nomeOriginal = consertar(p.nome);
+        p.nome = nomeMunicipio(p.nome); p.regiao = consertar(p.regiao);
+        if (norm(p.nomeOriginal) !== norm(p.nome)) municipiosPorNome[norm(p.nomeOriginal)] = { nome: p.nome, camada: camada };
+        municipiosPorNome[norm(p.nome)] = { nome: p.nome, camada: camada };
+        camada.bindTooltip('<div class="dica-mun"><b>' + esc(p.nome) + "</b>" +
+          (p.regiao ? "<span>Região " + esc(semPrefixo(p.regiao)) + "</span>" : "") + "</div>", { sticky: true, direction: "top", offset: [0, -6] });
+        camada.on("mouseover", function () { camada.setStyle({ fillOpacity: 0.08, weight: 1.5, dashArray: null }); });
+        camada.on("mouseout", function () { camada.setStyle(base); });
+      }
+    }).addTo(mapa);
+  });
+
+  // Regiões de governo: linha grossa e rótulo com o nome.
+  carregarGeo(ARQ_REGIOES).then(function (g) {
+    if (!g) return;
+    camadaRegioes = L.geoJSON(g, { pane: "p-regioes", interactive: false, style: estiloRegiao }).addTo(mapa);
+    g.features.forEach(function (f) {
+      var p = f.properties || {};
+      if (p.rotulo_lat == null) return;
+      L.marker([p.rotulo_lat, p.rotulo_lon], { pane: "p-regioes", interactive: false, keyboard: false,
+        icon: L.divIcon({ className: "", iconSize: [0, 0] }) })
+        .bindTooltip(esc(semPrefixo(consertar(p.regiao))).replace(/ /, "<br>"), { permanent: true, direction: "center", className: "rotulo-regiao" })
+        .addTo(rotulosRegioes);
+    });
+    mostrarRotulos();
+    legenda.addTo(mapa);
+  });
+
+  // Quando uma região é escolhida no filtro, ela ganha destaque e as outras ficam mais apagadas.
+  // "Região Serrana" e "Serrana" são a mesma região.
+  function semPrefixo(nome) { return String(nome || "").replace(/^\s*regi[aã]o\s+(de\s+governo\s+)?/i, ""); }
+  function estiloRegiao(f) {
+    var nome = norm(semPrefixo(consertar(f.properties && f.properties.regiao)));
+    var escolhida = norm(semPrefixo(estado.regiao));
+    if (!escolhida) return { color: "#03566B", weight: 2.5, opacity: 0.9, fill: false };
+    if (nome === escolhida) return { color: "#03566B", weight: 3.5, opacity: 1, fillColor: "#0588A6", fillOpacity: 0.10 };
+    return { color: "#03566B", weight: 1.5, opacity: 0.45, fillColor: "#8E989C", fillOpacity: 0.18 };
+  }
+  function destacarRegiao() { if (camadaRegioes) camadaRegioes.setStyle(estiloRegiao); }
+
+  function mostrarRotulos() {
+    if (mapa.getZoom() <= ZOOM_ROTULOS) rotulosRegioes.addTo(mapa);
+    else rotulosRegioes.remove();
+  }
+  mapa.on("zoomend", mostrarRotulos);
+
+  var legenda = L.control({ position: "bottomleft" });
+  legenda.onAdd = function () {
+    var d = L.DomUtil.create("div", "legenda-limites");
+    d.innerHTML = '<div><i class="l-reg"></i>Limite de região</div><div><i class="l-mun"></i>Limite de município</div>';
+    return d;
+  };
+
+  // ---------- dados ----------
+  var itens = [];
+  var estado = { busca: "", redes: {}, regiao: "", area: "", curso: "" };
+  REDES.forEach(function (r) { estado.redes[r] = true; });
+
+  function icone(rede) {
+    return L.divIcon({
+      html: '<div class="pino" style="--c:' + (CORES[rede] || "#888") + '"></div>',
+      className: "", iconSize: L.point(22, 22), iconAnchor: L.point(11, 11), popupAnchor: L.point(0, -12)
+    });
+  }
+
+  function textoSobre(hex) {
+    var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 165 ? "#1F2D33" : "#fff";
+  }
+  function popup(e) {
+    var linhas = e.cursos.map(function (c) {
+      return "<div><span>" + esc(c.curso) + "</span><span>" + fmt(c.matriculas) + "</span></div>";
+    }).join("");
+    return '<div class="pp" style="--c:' + (CORES[e.rede] || "#888") + '">' +
+      '<span class="tag" style="color:' + textoSobre(CORES[e.rede] || "#888") + '">' + esc(e.rede) + "</span>" +
+      "<h3>" + esc(titulo(e.escola)) + "</h3>" +
+      '<p class="loc">' + esc(e.municipio) + " &middot; " + esc(e.regiao) + "</p>" +
+      (e.endereco ? '<p class="end">' + esc(e.endereco) + "</p>" : "") +
+      (linhas ? '<div class="cursos">' + linhas + "</div>" : "") +
+      '<p class="tot">' + fmt(e.matriculas) + " matr&iacute;culas" +
+      (e.qtCursos ? " em " + e.qtCursos + (e.qtCursos === 1 ? " curso" : " cursos") : "") + "</p></div>";
+  }
+
+  function preparar(e) {
+    if (e.rede === "Privada" && SISTEMA_S.test(e.escola || "")) e.rede = "Sistema S";
+    var m = L.marker([e.latitude, e.longitude], { icon: icone(e.rede), title: titulo(e.escola) });
+    m.bindPopup(popup(e), { maxWidth: 320 });
+    return { d: e, marker: m, texto: norm([e.escola, e.municipio, e.municipioOriginal, e.regiao, e.endereco].join(" ")) };
+  }
+
+  function linhasQueBatem(x) {
+    return x.d.cursos.filter(function (c) {
+      return (!estado.area || c.area === estado.area) && (!estado.curso || c.curso === estado.curso);
+    });
+  }
+
+  function passa(x) {
+    if (estado.redes[x.d.rede] === false) return false;
+    if (estado.regiao && x.d.regiao !== estado.regiao) return false;
+    if (estado.busca && x.texto.indexOf(estado.busca) < 0) return false;
+    if ((estado.area || estado.curso) && linhasQueBatem(x).length === 0) return false;
+    return true;
+  }
+
+  // ---------- filtros ----------
+  function preencher(sel, valores) {
+    var atual = sel.value;
+    var primeiro = sel.options[0];
+    sel.innerHTML = "";
+    sel.appendChild(primeiro);
+    valores.forEach(function (v) {
+      var o = document.createElement("option");
+      o.value = v; o.textContent = v;
+      sel.appendChild(o);
+    });
+    sel.value = valores.indexOf(atual) >= 0 ? atual : "";
+  }
+  function unicos(lista) {
+    var vistos = {}; var saida = [];
+    lista.forEach(function (v) { if (v && !vistos[v]) { vistos[v] = 1; saida.push(v); } });
+    return saida.sort(function (a, b) { return a.localeCompare(b, "pt-BR"); });
+  }
+  function montarFiltros() {
+    preencher($("regiao"), unicos(itens.map(function (x) { return x.d.regiao; })));
+    preencher($("area"), unicos([].concat.apply([], itens.map(function (x) { return x.d.cursos.map(function (c) { return c.area; }); }))));
+    atualizarCursos();
+
+    var box = $("redes");
+    REDES.forEach(function (r) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "rede"; b.setAttribute("aria-pressed", "true");
+      b.style.setProperty("--c", CORES[r]);
+      b.innerHTML = "<i></i>" + r;
+      b.addEventListener("click", function () {
+        estado.redes[r] = !estado.redes[r];
+        b.setAttribute("aria-pressed", String(estado.redes[r]));
+        aplicar(true);
+      });
+      box.appendChild(b);
+    });
+  }
+  function atualizarCursos() {
+    var todos = [];
+    itens.forEach(function (x) {
+      x.d.cursos.forEach(function (c) { if (!estado.area || c.area === estado.area) todos.push(c.curso); });
+    });
+    preencher($("curso"), unicos(todos));
+    estado.curso = $("curso").value;
+  }
+
+  // ---------- desenho ----------
+  function aplicar(ajustar) {
+    var res = itens.filter(passa);
+    destacarRegiao();
+    grupo.clearLayers();
+    grupo.addLayers(res.map(function (x) { return x.marker; }));
+
+    var mat = 0;
+    res.forEach(function (x) {
+      if (estado.area || estado.curso) linhasQueBatem(x).forEach(function (c) { mat += c.matriculas; });
+      else mat += x.d.matriculas;
+    });
+    $("n-escolas").textContent = fmt(res.length);
+    $("n-mat").textContent = fmt(mat);
+
+    var ul = $("lista");
+    ul.innerHTML = "";
+    var mun = (!res.length && estado.busca) ? acharMunicipio(estado.busca) : null;
+    if (mun) {
+      ul.innerHTML = '<li class="vazio">' + esc(mun.nome) + " n&atilde;o tem escola com curso t&eacute;cnico" +
+        (estado.area || estado.curso || estado.regiao ? " com esses filtros" : "") + ".</li>";
+      mapa.fitBounds(mun.camada.getBounds().pad(0.2));
+      mun.camada.fire("mouseover"); mun.camada.openTooltip();
+    } else if (!res.length) {
+      ul.innerHTML = '<li class="vazio">Nenhuma escola com esses filtros. Tente limpar algum deles.</li>';
+    } else {
+      res.slice().sort(function (a, b) {
+        return a.d.municipio.localeCompare(b.d.municipio, "pt-BR") || a.d.escola.localeCompare(b.d.escola, "pt-BR");
+      }).slice(0, MAX_LISTA).forEach(function (x) {
+        var li = document.createElement("li");
+        li.className = "item"; li.tabIndex = 0;
+        li.style.setProperty("--c", CORES[x.d.rede] || "#888");
+        li.innerHTML = "<i></i><b>" + esc(titulo(x.d.escola)) + "</b><small>" + esc(x.d.municipio) + " &middot; " + esc(x.d.rede) + "</small>";
+        function ir() {
+          $("mapa").scrollIntoView({ behavior: "smooth", block: "nearest" });
+          grupo.zoomToShowLayer(x.marker, function () { x.marker.openPopup(); });
+        }
+        li.addEventListener("click", ir);
+        li.addEventListener("keydown", function (ev) { if (ev.key === "Enter") ir(); });
+        ul.appendChild(li);
+      });
+      if (res.length > MAX_LISTA) {
+        var mais = document.createElement("li");
+        mais.className = "vazio";
+        mais.textContent = "Mostrando " + MAX_LISTA + " de " + fmt(res.length) + ". Use os filtros para ver as demais.";
+        ul.appendChild(mais);
+      }
+    }
+
+    if (ajustar && res.length) {
+      var lim = L.latLngBounds(res.map(function (x) { return [x.d.latitude, x.d.longitude]; }));
+      mapa.fitBounds(lim.pad(0.1), { maxZoom: 14 });
+    }
+  }
+
+  function acharMunicipio(busca) {
+    if (municipiosPorNome[busca]) return municipiosPorNome[busca];
+    var nomes = Object.keys(municipiosPorNome);
+    for (var i = 0; i < nomes.length; i++) if (nomes[i].indexOf(busca) === 0) return municipiosPorNome[nomes[i]];
+    return null;
+  }
+
+  // ---------- eventos ----------
+  var timer = null;
+  $("busca").addEventListener("input", function (ev) {
+    clearTimeout(timer);
+    var v = ev.target.value;
+    timer = setTimeout(function () { estado.busca = norm(v.trim()); aplicar(true); }, 200);
+  });
+  $("regiao").addEventListener("change", function (ev) { estado.regiao = ev.target.value; aplicar(true); });
+  $("area").addEventListener("change", function (ev) { estado.area = ev.target.value; atualizarCursos(); aplicar(true); });
+  $("curso").addEventListener("change", function (ev) { estado.curso = ev.target.value; aplicar(true); });
+  $("limpar").addEventListener("click", function () {
+    estado.busca = ""; estado.regiao = ""; estado.area = ""; estado.curso = "";
+    $("busca").value = ""; $("regiao").value = ""; $("area").value = "";
+    REDES.forEach(function (r) { estado.redes[r] = true; });
+    var bs = document.querySelectorAll(".rede");
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute("aria-pressed", "true");
+    atualizarCursos();
+    aplicar(true);
+  });
+
+  // ---------- carga ----------
+  fetch("escolas.json").then(function (r) {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(function (dados) {
+    if (!Array.isArray(dados)) dados = dados.escolas || dados.dados || Object.values(dados)[0] || [];
+    var validos = dados.map(limpar).filter(Boolean);
+    var semCoord = dados.length - validos.length;
+    if (semCoord) console.warn(semCoord + " escola(s) sem coordenada válida ficaram fora do mapa.");
+    itens = validos.map(preparar);
+    montarFiltros();
+    aplicar(true);
+  }).catch(function (erro) {
+    console.error(erro);
+    $("erro").hidden = false;
+    $("erro").appendChild(document.createElement("br"));
+    $("erro").appendChild(document.createTextNode("Detalhe técnico: " + (erro && erro.message ? erro.message : erro)));
+  });
+
+  // Aceita coordenadas com vírgula ("-21,13") e campos faltando; descarta escolas sem coordenada.
+  function numero(v) {
+    if (v == null || v === "") return NaN;
+    return parseFloat(String(v).replace(",", "."));
+  }
+  // Pega o primeiro campo que existir entre vários nomes possíveis (maiúsculas/minúsculas não importam).
+  function campo(e, nomes) {
+    var chaves = Object.keys(e);
+    for (var i = 0; i < nomes.length; i++) {
+      for (var j = 0; j < chaves.length; j++) {
+        if (norm(chaves[j]) === nomes[i] && e[chaves[j]] != null && e[chaves[j]] !== "") return e[chaves[j]];
+      }
+    }
+    return undefined;
+  }
+  function limpar(e) {
+    if (!e) return null;
+    e.latitude = campo(e, ["latitude", "lat"]);
+    e.longitude = campo(e, ["longitude", "lon", "lng"]);
+    e.escola = campo(e, ["escola", "nome", "no_entidade", "nome_escola"]);
+    e.municipio = campo(e, ["municipio", "no_municipio", "nome_municipio"]);
+    e.regiao = campo(e, ["regiao", "regiao_de_governo", "reg_gov", "regiao_governo"]);
+    e.rede = campo(e, ["rede", "dependencia", "tp_dependencia"]);
+    e.endereco = campo(e, ["endereco"]);
+    var listaCursos = campo(e, ["cursos"]);
+    var totMat = campo(e, ["matriculas", "matricula", "qt_matriculas", "qt_matricula", "matriculas_total", "total_matriculas"]);
+    var qtCursos = campo(e, ["qt_cursos", "n_cursos", "quantidade_cursos"]);
+    var lat = numero(e.latitude), lon = numero(e.longitude);
+    if (!isFinite(lat) || !isFinite(lon) || lat === 0 || lon === 0) return null;
+    e.latitude = lat; e.longitude = lon;
+    ["escola", "municipio", "regiao", "endereco", "rede"].forEach(function (k) { if (e[k] != null) e[k] = consertar(e[k]); });
+    if (e.municipio) { e.municipioOriginal = e.municipio; e.municipio = nomeMunicipio(e.municipio); }
+    e.escola = e.escola || "";
+    e.municipio = e.municipio || "";
+    e.regiao = e.regiao || "";
+    e.rede = String(e.rede || "").trim();
+    REDES.forEach(function (r) { if (norm(r) === norm(e.rede)) e.rede = r; }); // "PRIVADA" -> "Privada"
+    e.cursos = Array.isArray(listaCursos) ? listaCursos : [];
+    e.cursos.forEach(function (c) { c.matriculas = numero(campo(c, ["matriculas", "matricula", "qt_matriculas"])) || 0; });
+    e.matriculas = numero(totMat) || e.cursos.reduce(function (s, c) { return s + c.matriculas; }, 0);
+    e.qtCursos = e.cursos.length || numero(qtCursos) || 0;
+    return e;
+  }
+})();
+</script>
+</body>
+</html>
